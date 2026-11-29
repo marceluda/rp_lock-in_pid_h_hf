@@ -36,7 +36,7 @@ export CFLAGS
 
 # fpga/app are PHONY: with fpga.sh present, make's implicit rule '%: %.sh' would
 # otherwise turn the target 'fpga' (a directory) into 'cat fpga.sh > fpga'
-.PHONY: clean clean_fpga clean_app clean_target fpga app c_tools
+.PHONY: clean clean_fpga clean_app clean_target fpga app c_tools pkg_check
 
 all: $(CONTROLLERHF) c_tools fpga
 
@@ -67,9 +67,9 @@ $(FPGA_BIN): red_pitaya.bit
 
 
 
-target/$(APP): red_pitaya.bit $(FPGA_BIN) $(CONTROLLERHF) c_tools index.html
+target/$(APP): red_pitaya.bit $(FPGA_BIN) $(CONTROLLERHF) c_tools index.html lua/data.lua nginx.conf
 	mkdir -p target/$(APP)
-	cp -r $(CONTROLLERHF) c nginx.conf fpga.conf fpga.sh $(FPGA_BIN) info css js py red_pitaya.bit index.html target/$(APP)
+	cp -r $(CONTROLLERHF) c lua nginx.conf fpga.conf fpga.sh $(FPGA_BIN) info css js py red_pitaya.bit index.html target/$(APP)
 	chmod 755 target/$(APP)/fpga.sh  # 2.0 runs it with system(): needs the exec bit (it is 644 in git)
 	cp -r upload_app.sh target/
 	cp -r ../resources target/
@@ -85,15 +85,26 @@ target/$(APP): red_pitaya.bit $(FPGA_BIN) $(CONTROLLERHF) c_tools index.html
 	sed -i target/$(APP)/index.html -e 's/\(<title>[^<(]*(v\)[0-9.]*)/\1$(VER))/' -e 's/\(class="page-title">[^<(]*(v\)[0-9.]*)/\1$(VER))/'
 
 
-zip: $(CONTROLLERHF) target/$(APP)
-	mkdir -p ../archive
-	cd target; zip -r $(INSTALL_DIR)/$(APP)-$(VER)-$(BUILD_NUMBER)-$(REVISION).zip *
-	mv target/$(APP)-$(VER)-$(BUILD_NUMBER)-$(REVISION).zip ../archive/.
+# v2.3.24 (as lock_in+pid_harmonic 2.3.34, 2nd build): the packages take only these top-level entries of target/ (no "*":
+# nothing else that could be left there goes in), pkg_check stops the build if target/ has anything else, and tar also
+# writes ../archive/<package>.md5: the md5 of every file of the package (paths as in the package), to check an install with.
+PKG = $(APP)-$(VER)-$(BUILD_NUMBER)-$(REVISION)
+PKG_TOP = $(APP) resources upload_app.sh CHANGELOG.md README.md
 
-tar: $(CONTROLLERHF) target/$(APP)
+pkg_check: target/$(APP)
+	@extra=$$(cd target && ls -A | grep -vxF $(foreach t,$(PKG_TOP),-e '$(t)')); \
+	if [ -n "$$extra" ]; then echo "ERROR: target/ has entries that are not of $(APP): $$extra (make clean_target)" >&2; exit 1; fi
+
+zip: $(CONTROLLERHF) target/$(APP) pkg_check
 	mkdir -p ../archive
-	cd target; tar -czf $(INSTALL_DIR)/$(APP)-$(VER)-$(BUILD_NUMBER)-$(REVISION).tar.gz *
-	mv target/$(APP)-$(VER)-$(BUILD_NUMBER)-$(REVISION).tar.gz ../archive/.
+	cd target; zip -r $(INSTALL_DIR)/$(PKG).zip $(PKG_TOP)
+	mv target/$(PKG).zip ../archive/.
+
+tar: $(CONTROLLERHF) target/$(APP) pkg_check
+	mkdir -p ../archive
+	cd target; tar -czf $(INSTALL_DIR)/$(PKG).tar.gz $(PKG_TOP)
+	mv target/$(PKG).tar.gz ../archive/.
+	cd target; find $(PKG_TOP) -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum > ../../archive/$(PKG).md5
 
 clean_target:
 	-$(RM) target -rf
@@ -138,7 +149,7 @@ upload_bit: check_rpip red_pitaya.bit $(FPGA_BIN)
 # The whole App
 upload: check_rpip target/$(APP)
 	ssh $(RPIP) $(RPOPTS) "$(RP_RW) ; rm -rf $(RP_DIR) ; mkdir -p $(RP_DIR)"
-	cd target/$(APP) ; scp  $(RPSCP) -r controllerhf.so css js py c nginx.conf fpga.conf fpga.sh $(FPGA_BIN) index.html info red_pitaya.bit  root@$(RPIP):$(RP_DIR)/
+	cd target/$(APP) ; scp  $(RPSCP) -r controllerhf.so css js py c lua nginx.conf fpga.conf fpga.sh $(FPGA_BIN) index.html info red_pitaya.bit  root@$(RPIP):$(RP_DIR)/
 	ssh $(RPIP) $(RPOPTS) "chmod 755 $(RP_DIR)/fpga.sh"
 
 # Web interface only: index.html (with the version of the target), css and js

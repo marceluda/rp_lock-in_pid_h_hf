@@ -41,7 +41,8 @@ rp_lock-in_pid_h_hf/
     ├── index.html           # web interface (HTML + JS in one file)
     ├── css/  js/            # styles, jquery.mousewheel, js.cookie
     ├── info/info.json       # name and version shown by the Ecosystem; icon.png
-    ├── nginx.conf           # extra HTTP endpoints (Lua): /lock, /osc, /streaming, ...
+    ├── nginx.conf           # extra HTTP endpoints (Lua): /lock, /osc, /streaming, ..., /data (v2.3.24)
+    ├── lua/data.lua         # v2.3.24: POST /lock_in+pid_harmonic_hf/data (common to the lock-in Apps)
     ├── fpga.sh              # Ecosystem 2.0: loads fpga.bit.bin with fpgautil when the App starts
     ├── fpga.conf            # path of the .bit (Ecosystem 0.9x)
     ├── fpga.bit.bin, red_pitaya.bit, fpga.bit   # FPGA images (built)
@@ -52,6 +53,7 @@ rp_lock-in_pid_h_hf/
     │   ├── fpga.c / fpga.h  # scope registers (0x40100000)
     │   ├── lock.c / .h, fpga_lock.c / .h   # lock registers (0x40600000)
     │   ├── calib.c, generate.c, fpga_awg.c, pid.c, fpga_pid.c   # from the original scope App
+    │   ├── lua_data.c, lua_json.c / .h   # v2.3.24: rp_lua_data() of lua/data.lua (common to the lock-in Apps: canonical copy in rp_lock-in_pid_h, its resources/sync_transport.sh)
     │   └── Makefile
     ├── c/                   # tools run on the board: lock, osc, streaming, stream_tcp_osc_cmd
     │   ├── *.c, Makefile, lock.txt, osc.txt, load_bit.sh, stream_start.sh
@@ -153,7 +155,7 @@ Root `Makefile`:
 | `c_tools` | `make -C c all` (cross compiled `lock`, `osc`, `streaming`, `stream_tcp_osc_cmd`) |
 | `fpga` | `red_pitaya.bit` (from `fpga/`), `fpga.bit` (copy) and `fpga.bit.bin` (bootgen) |
 | `target/lock_in+pid_harmonic_hf` | staging of the installable folder (also copies `upload_app.sh`, `resources/`, README, CHANGELOG; sets the version in `info.json` and `index.html`; removes `__pycache__`/`*.pyc`) |
-| `zip`, `tar` | packages in `../archive/` |
+| `zip`, `tar` | packages in `../archive/` (only the App entries of `target/`; `pkg_check` stops on anything else; `tar` also writes `<package>.md5`, the md5 of every file in it) |
 | `clean`, `clean_app`, `clean_fpga`, `clean_target` | clean all / C (`src`, `c`, `*.so`, target) / FPGA / target |
 | `upload`, `upload_bit`, `upload_html`, `upload_py` | copy to the board by SSH (needs `RPIP`, on the command line or in `../_settings.env`, see below; `check_rpip` stops if it is empty). Since v2.3.15 they depend only on `target/` (`upload_html` sends the `index.html` of `target/`, with the version), make the file system writable with the `rw` script of the OS (`/opt/redpitaya/sbin/rw` with `PATH_REDPITAYA` exported on 2.0, `/boot/sbin/rw` on 0.9x), `upload` keeps `fpga.sh` at 755 and `upload_bit` also sends `fpga.bit.bin`. Never run by the build (since v2.3.10) |
 
@@ -340,6 +342,8 @@ After adding or changing a register: run the tool, rebuild FPGA + controller + t
 | `reset_zoom_sim.js` | `node test/reset_zoom_sim.js [index.html] [--old]` | the real `resetZoom()` against a model of the time range code of `src/main.c` (v2.3.14, 120-point period); since v2.3.21 cases C1-C15: whole period / rising half alternation with Scan floor and a triangle, Dec, break of the cycle by hand / window / ramp / trigger, sawtooth, Scan ceil, Source, slow scan, Lock osc. screen, handlers that call the break (56 checks) |
 | `plot_wheel_sim.js` | `node test/plot_wheel_sim.js [index.html]` | mouse wheel on the plot: no key / SHIFT / ALT, limits, debounce, Capture Lock (v2.3.14) |
 | `osc_presets_sim.js` | `node test/osc_presets_sim.js [index.html]` | the OscA\|OscB presets, the `usr` dialog and the Ext Trig → Trigger panel rule (v2.3.15) |
+| `lua_data_test.py` | `python3 -I test/lua_data_test.py` (needs `gcc`, `requests`, `numpy`) | v2.3.24, POST `<App>/data`: host build of `src/lua_data.c` + `lua_json.c` + `test/lua_api_mock.c` reached with ctypes as `lua/data.lua` does (no LuaJIT on the PC): `dlopen(RTLD_NOLOAD)` (NULL before / after the load, same instance through a symlink), answers of `rp_lua_data()` (probe, cJSON numbers, strings, broken bodies, a 6 kB Config load in one body, more than `PARAMS_NUM` params), `control_finn.py` against a local server (100 calls, 0 `POST /data`; 404 / 405 → `/data`; the `control_finn.py` of 2.3.23 (commit `4fe3e35`) → `/data`; App not loaded / another App), static checks of `data.lua` / `nginx.conf` / Makefiles, App id from the URI, the same sources built for another App, only `rp_lua_data` exported, frozen FFI contract equal to 3.0.0; the App loaded / unloaded by `test/rp_module_mock.c` (`rp_module_ctx` with the layouts of 2.00-35 and 2025.2), section G: running App only (a mapped, not running copy is never called; `app.id` `main_menu` with a resident foreign `.so`; another instance refused; failed start; no `rp_module_ctx` → 404; header layout vs `study_refs` and the `.dynsym` of the board nginx) (47 checks) |
+| `lua_data_page_sim.js` | `node test/lua_data_page_sim.js [index.html] [--old]` | v2.3.24: the real `[LUA DATA]` block, `probeApp()` and `postParamsChunks()` against an nginx model: everything through `<App>/data` (100 sends, 0 `POST /data`), 404 / 405 → `/data` and kept until the next `probeApp()`, retry of a timed-out chunk on `<App>/data` without `xmin` / `xmax`, 500 = failure, probe answers (another App, none, none in time, first Lua request of 3.5 s), static checks (only POSTs of the page). 26 checks; the page of 2.3.23 (`--old`) fails 22 |
 | `lock_quick_trig_sim.js` | `node test/lock_quick_trig_sim.js [index.html]` | the quick trigger buttons time / level / time+level of Lock Control: type set, pending click without POST, one click on the graph → values + one Trigger Lock (Capture Lock), cancel, ARMED / LOCKED, POST in flight (also LOCKED + POST in flight: release then request), message without layout shift, buttons in one centered flex row; uses the harness of `lock_capture_ui_sim.js` (v2.3.18, port of lock_in+pid_harmonic 2.3.28, 57 checks) |
 | `raw_trigger_sim.js` | `node test/raw_trigger_sim.js [index.html]` | the scope trigger level in Raw Mode (ADC counts): `[RAW TRIGGER]` block, Level field, Raw Mode button, Config → load, code checks of the page and of `src/` (v2.3.19, port of lock_in+pid_harmonic 2.3.29, 45 checks; v2.3.20: half counts rounded as the controller and AUTO code checks, 53 checks; v2.3.23: volts of the Level field rounded with `trigLevelDecimals()`, 58 checks) |
 | `calib_test.c` | `gcc -Wall -Werror -Isrc -o /tmp/calib_test test/calib_test.c src/calib.c src/fpga.c -lm && /tmp/calib_test [dir]` | the calibration reader of `src/calib.c` (v2.3.23, same test as lock_in+pid 2.2.17) on EEPROM images built from real dumps (Gen2 Pro v2.0 format 6, RP2 format 1) and on garbage / corrupt images: full scales, offsets (LV / HV, sign), DAC full scale from `hw_rev`, factory zone and nominal fall-backs, and the scope volts equal to the official formula (38 checks) |
@@ -392,9 +396,15 @@ reference); `calib_test` 38/38, `trig_level_test` ALL PASS, `auto_set_c_sim` 70 
 From a package (`archive/*.tar.gz` or `.zip`, or a GitHub release):
 
 ```bash
-tar -xzf lock_in+pid_harmonic_hf-2.3.23-<build>-devbuild.tar.gz
+tar -xzf lock_in+pid_harmonic_hf-2.3.24-<build>-devbuild.tar.gz
 ./upload_app.sh rp-XXXXXX.local          # -p <ssh port>; -w uploads only index.html, js, css
+ssh root@rp-XXXXXX.local systemctl restart redpitaya_nginx   # v2.3.24: nginx reads the new location <App>/data
 ```
+
+**v2.3.24: restart nginx after installing** (or after changing `nginx.conf` / `lua/data.lua`): nginx reads the
+`nginx.conf` of the Apps only when it starts. Until then `/lock_in+pid_harmonic_hf/data` answers 404 and the page and
+`control_finn.py` use `POST /data` (they work, but every POST leaves a connection open, as before). The console of the
+page says so (`appDataPost: ... answered 404 ...`). Restarting nginx unloads the App: open the page again.
 
 `upload_app.sh` installs an SSH key if needed, makes the file system writable (`/boot/sbin/rw`), replaces
 `/opt/redpitaya/www/apps/lock_in+pid_harmonic_hf/` and copies the App. By hand: copy the folder
