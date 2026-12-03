@@ -336,6 +336,13 @@ count was seen on RP2 by testAgent, 2026-10-24 21:44; the other two do not show 
   `src/fpga.c` of v2.3.19, 64004 fail); `test/raw_trigger_sim.js`: section 9 (page and controller round half counts
   the same way) and code checks 8.4, 8.6-8.9 (53 checks; with the sources of v2.3.19, 5 fail).
 
+v2.3.25 - 2026-12-03 - Icon of the App in the App menu of OS 2.07 (info/icon/128|256|512.png)
+
+- FIXED icon of the App in the App menu of Red Pitaya OS 2.07: the menu loads `<App>/info/icon/128.png` (2.04 read
+  `info/icon.png`), so the App was shown without its icon. ADDED `lock_in+pid_harmonic_hf/info/icon/128.png`, `256.png` and `512.png`,
+  rendered from `resources/logo.svg` with Inkscape (`--export-area-page`); `info/icon.png` kept for OS 2.04 and older.
+  Only the icon and the version changed. Checked in the App menu of RP2 (OS 2.07).
+
 v2.3.24 - 2026-11-29 - POST <App>/data: the fd leak of POST /data in nginx fixed (Lua endpoint; port of lock_in+pid_harmonic 2.3.34; C controller + web page + nginx.conf + control_finn.py, FPGA unchanged)
 
 Every `POST /data` (the params sent by the page, its probe of the loaded App, `scope_stop()` / `scope_mode()` /
